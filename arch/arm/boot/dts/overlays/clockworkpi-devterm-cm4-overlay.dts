@@ -63,7 +63,7 @@
 				brcm,function = <7>;
 			};
 
-			spi4_cs_pins: spi0_cs_pins {
+			spi4_cs_pins: spi4_cs_pins {
 				brcm,pins = <4>;
 				brcm,function = <1>;
 			};
