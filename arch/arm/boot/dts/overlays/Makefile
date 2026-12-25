@@ -46,6 +46,7 @@ dtbo-$(CONFIG_ARCH_BCM2835) += \
 	clockworkpi-devterm-cm4.dtbo \
 	clockworkpi-devterm-cm5.dtbo \
 	clockworkpi-uconsole-cm3.dtbo \
+	clockworkpi-uconsole.dtbo \
 	clockworkpi-uconsole-cm4.dtbo \
 	clockworkpi-uconsole-cm4s.dtbo \
 	clockworkpi-uconsole-cm5.dtbo \
