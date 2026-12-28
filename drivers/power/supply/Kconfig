@@ -405,6 +405,7 @@ config BATTERY_AXP20X
 	depends on MFD_AXP20X
 	depends on AXP20X_ADC
 	depends on IIO
+	select ADC_BATTERY_HELPER
 	help
 	  Say Y here to enable support for X-Powers AXP20X PMICs' battery power
 	  supply.

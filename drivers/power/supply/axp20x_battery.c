@@ -32,6 +32,8 @@
 #include <linux/iio/consumer.h>
 #include <linux/mfd/axp20x.h>
 
+#include "adc-battery-helper.h"
+
 #define AXP20X_PWR_STATUS_BAT_CHARGING	BIT(2)
 #define AXP717_PWR_STATUS_MASK		GENMASK(6, 5)
 #define AXP717_PWR_STATUS_BAT_STANDBY	0
@@ -91,10 +93,6 @@
 
 #define AXP717_TS_PIN_DISABLE		BIT(4)
 
-#define AXP228_FULL_CAPACITY_CALIBRATE_EN	BIT(5)
-#define AXP228_CAPACITY_CALIBRATE		BIT(4)
-#define AXP228_CALIBRATE_MASK			(BIT(4) | BIT(5))
-
 struct axp20x_batt_ps;
 
 struct axp_data {
@@ -114,6 +112,8 @@ struct axp_data {
 };
 
 struct axp20x_batt_ps {
+	/* The first member: the helper takes the driver data for its own */
+	struct adc_battery_helper helper;
 	struct regmap *regmap;
 	struct power_supply *batt;
 	struct device *dev;
@@ -128,6 +128,8 @@ struct axp20x_batt_ps {
 	int voltage_now;
 	const struct axp_data	*data;
 	bool ts_disable;
+	/* The capacity comes from the voltage instead of the fuel gauge */
+	bool ocv_capacity;
 };
 
 static int axp20x_battery_get_max_voltage(struct axp20x_batt_ps *axp20x_batt,
@@ -281,6 +283,30 @@ static int axp717_get_constant_charge_current(struct axp20x_batt_ps *axp,
 	return 0;
 }
 
+/*
+ * Reads the capacity in percent, in the format of the fuel gauge's register.
+ * With the battery's voltage curve in the device tree it comes from the
+ * voltage, which takes neither the size of the battery nor a calibration.
+ */
+static int axp20x_battery_read_capacity(struct power_supply *psy, int *reg)
+{
+	struct axp20x_batt_ps *axp20x_batt = power_supply_get_drvdata(psy);
+	union power_supply_propval val;
+	int ret;
+
+	if (!axp20x_batt->ocv_capacity)
+		return regmap_read(axp20x_batt->regmap, AXP20X_FG_RES, reg);
+
+	ret = adc_battery_helper_get_property(psy, POWER_SUPPLY_PROP_CAPACITY,
+					      &val);
+	if (ret)
+		return ret;
+
+	*reg = AXP22X_FG_VALID | val.intval;
+
+	return 0;
+}
+
 static int axp20x_battery_get_prop(struct power_supply *psy,
 				   enum power_supply_property psp,
 				   union power_supply_propval *val)
@@ -320,7 +346,7 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
 			return 0;
 		}
 
-		ret = regmap_read(axp20x_batt->regmap, AXP20X_FG_RES, &val1);
+		ret = axp20x_battery_read_capacity(psy, &val1);
 		if (ret)
 			return ret;
 
@@ -392,7 +418,7 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
 			return 0;
 		}
 
-		ret = regmap_read(axp20x_batt->regmap, AXP20X_FG_RES, &reg);
+		ret = axp20x_battery_read_capacity(psy, &reg);
 		if (ret)
 			return ret;
 
@@ -428,6 +454,12 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
 		axp20x_batt->voltage_now = val->intval;
 		break;
 
+	case POWER_SUPPLY_PROP_VOLTAGE_OCV:
+		if (!axp20x_batt->ocv_capacity)
+			return -ENODATA;
+
+		return adc_battery_helper_get_property(psy, psp, val);
+
 	case POWER_SUPPLY_PROP_ENERGY_FULL:
 	case POWER_SUPPLY_PROP_ENERGY_NOW:
 	case POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN:
@@ -449,7 +481,7 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
 			return 0;
 		}
 
-		ret = regmap_read(axp20x_batt->regmap, AXP20X_FG_RES, &reg);
+		ret = axp20x_battery_read_capacity(psy, &reg);
 		if (ret)
 			return ret;
 
@@ -463,15 +495,6 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
 			      100;
 		break;
 
-	case POWER_SUPPLY_PROP_CALIBRATE:
-		/* The calibration enable flag and the calibration status */
-		ret = regmap_read(axp20x_batt->regmap, AXP20X_CC_CTRL, &reg);
-		if (ret)
-			return ret;
-
-		val->intval = reg & AXP228_CALIBRATE_MASK;
-		break;
-
 	case POWER_SUPPLY_PROP_POWER_NOW:
 		/* From the last current and voltage read, in uW */
 		val->intval = (axp20x_batt->voltage_now / 10000) *
@@ -482,6 +505,28 @@ static int axp20x_battery_get_prop(struct power_supply *psy,
 	default:
 		return -EINVAL;
 	}
+
+	return 0;
+}
+
+/* The helper's measurement: the current is negative while discharging */
+static int axp20x_battery_get_voltage_and_current(struct power_supply *psy,
+						  int *volt, int *curr)
+{
+	union power_supply_propval val;
+	int ret;
+
+	ret = axp20x_battery_get_prop(psy, POWER_SUPPLY_PROP_VOLTAGE_NOW, &val);
+	if (ret)
+		return ret;
+
+	*volt = val.intval;
+
+	ret = axp20x_battery_get_prop(psy, POWER_SUPPLY_PROP_CURRENT_NOW, &val);
+	if (ret)
+		return ret;
+
+	*curr = val.intval;
 
 	return 0;
 }
@@ -846,12 +891,6 @@ static int axp20x_battery_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX:
 		return axp20x_set_max_constant_charge_current(axp20x_batt,
 							      val->intval);
-	case POWER_SUPPLY_PROP_CALIBRATE:
-		return regmap_update_bits(axp20x_batt->regmap, AXP20X_CC_CTRL,
-					  AXP228_CALIBRATE_MASK,
-					  val->intval ?
-					  AXP228_FULL_CAPACITY_CALIBRATE_EN |
-					  AXP228_CAPACITY_CALIBRATE : 0);
 	case POWER_SUPPLY_PROP_STATUS:
 		switch (val->intval) {
 		case POWER_SUPPLY_STATUS_CHARGING:
@@ -910,6 +949,7 @@ static enum power_supply_property axp20x_battery_props[] = {
 	POWER_SUPPLY_PROP_ONLINE,
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
+	POWER_SUPPLY_PROP_VOLTAGE_OCV,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX,
@@ -920,7 +960,6 @@ static enum power_supply_property axp20x_battery_props[] = {
 	POWER_SUPPLY_PROP_ENERGY_FULL,
 	POWER_SUPPLY_PROP_ENERGY_NOW,
 	POWER_SUPPLY_PROP_ENERGY_FULL_DESIGN,
-	POWER_SUPPLY_PROP_CALIBRATE,
 	POWER_SUPPLY_PROP_POWER_NOW,
 };
 
@@ -945,8 +984,7 @@ static int axp20x_battery_prop_writeable(struct power_supply *psy,
 	       psp == POWER_SUPPLY_PROP_VOLTAGE_MIN ||
 	       psp == POWER_SUPPLY_PROP_VOLTAGE_MAX ||
 	       psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT ||
-	       psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX ||
-	       psp == POWER_SUPPLY_PROP_CALIBRATE;
+	       psp == POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT_MAX;
 }
 
 static int axp717_battery_prop_writeable(struct power_supply *psy,
@@ -1034,6 +1072,7 @@ static void axp209_set_battery_info(struct platform_device *pdev,
 {
 	int vmin = info->voltage_min_design_uv;
 	int ccc = info->constant_charge_current_max_ua;
+	int ret;
 
 	if (vmin > 0 && axp20x_set_voltage_min_design(axp_batt, vmin))
 		dev_err(&pdev->dev,
@@ -1048,6 +1087,17 @@ static void axp209_set_battery_info(struct platform_device *pdev,
 		ccc = 300000;
 		axp_batt->max_ccc = ccc;
 		axp20x_set_constant_charge_current(axp_batt, ccc);
+	}
+
+	if (info->ocv_table[0]) {
+		ret = adc_battery_helper_init(&axp_batt->helper, axp_batt->batt,
+					      axp20x_battery_get_voltage_and_current,
+					      NULL);
+		if (ret)
+			dev_err(&pdev->dev,
+				"couldn't take the capacity from the voltage: %d\n",
+				ret);
+		axp_batt->ocv_capacity = !ret;
 	}
 }
 
@@ -1202,25 +1252,9 @@ static int axp20x_power_probe(struct platform_device *pdev)
 	}
 
 	if (!power_supply_get_battery_info(axp20x_batt->batt, &info)) {
-		int cfd = info->charge_full_design_uah;
-
 		axp20x_batt->data->set_bat_info(pdev, axp20x_batt, info);
 		axp20x_batt->energy_full_design = info->energy_full_design_uwh;
 		power_supply_put_battery_info(axp20x_batt->batt, info);
-
-		/* The design capacity for the fuel gauge, in 1.456 mAh */
-		if (cfd) {
-			cfd = cfd / 1456;
-			regmap_update_bits(axp20x_batt->regmap,
-					   AXP288_FG_DES_CAP0_REG, 0xff,
-					   cfd & 0xff);
-			regmap_update_bits(axp20x_batt->regmap,
-					   AXP288_FG_DES_CAP1_REG, 0xff,
-					   BIT(7) | ((cfd >> 8) & 0xff));
-		} else {
-			dev_warn(axp20x_batt->dev,
-				 "charge full design is not set");
-		}
 	} else {
 		axp20x_batt->energy_full_design = 8000000;
 		dev_warn(axp20x_batt->dev,
