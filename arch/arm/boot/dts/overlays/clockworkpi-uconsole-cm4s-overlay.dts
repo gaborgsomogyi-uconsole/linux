@@ -48,7 +48,7 @@
 			battery: battery@0 {
 				compatible = "simple-battery";
 				constant-charge-current-max-microamp = <2100000>;
-				voltage-min-design-microvolt = <3300000>;
+				voltage-min-design-microvolt = <2900000>;
 				voltage-max-design-microvolt = <4200000>;
 
 				#include "clockworkpi-battery.dtsi"

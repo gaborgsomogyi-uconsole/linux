@@ -9,10 +9,10 @@
 //
 // 0 percent is above the point where the PMIC switches the device off, so
 // that the system can shut down before that. The PMIC switches off when its
-// output falls to 3.3 V. From the cells to its output the load passes about
-// 0.18 ohms: with the 0.9 A that a uConsole CM4 usually takes, the PMIC
-// switches off at 3.46 V at rest, and with 1.2 A at 2 percent. The CM5
-// overlays have 2.9 V there, which leaves them a larger reserve.
+// output is below voltage-min-design-microvolt for half a millisecond, so a
+// short peak of the load is enough. From the cells to its output the load
+// passes about 0.18 ohms: with the 2.9 V of the overlays, that takes more
+// than 3 A at 2 percent, where a desktop shuts the system down.
 //
 // The resistance is the part of that up to the PMIC's battery input, as the
 // PMIC measured it on a uConsole CM4. The driver starts from it and goes on
