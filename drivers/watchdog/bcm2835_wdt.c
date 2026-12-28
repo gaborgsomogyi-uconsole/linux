@@ -217,7 +217,7 @@ static int bcm2835_wdt_probe(struct platform_device *pdev)
 
 	if (of_device_is_system_power_controller(pdev->dev.parent->of_node))
 		devm_register_sys_off_handler(dev, SYS_OFF_MODE_POWER_OFF,
-					      SYS_OFF_PRIO_DEFAULT,
+					      SYS_OFF_PRIO_LOW,
 					      bcm2835_power_off, wdt);
 
 	dev_info(dev, "Broadcom BCM2835 watchdog timer");
