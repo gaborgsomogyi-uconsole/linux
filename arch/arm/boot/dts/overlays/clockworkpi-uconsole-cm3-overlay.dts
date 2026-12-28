@@ -50,6 +50,8 @@
 				constant-charge-current-max-microamp = <2100000>;
 				voltage-min-design-microvolt = <3300000>;
 				voltage-max-design-microvolt = <4200000>;
+
+				#include "clockworkpi-battery.dtsi"
 			};
 
 			/* TPS61178, the supply for 5V bus, including USB, backlight

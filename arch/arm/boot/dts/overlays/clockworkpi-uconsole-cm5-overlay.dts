@@ -126,6 +126,8 @@
 				voltage-min-design-microvolt = <2900000>;
 				energy-full-design-microwatt-hours = <24790000>;
 				charge-full-design-microamp-hours = <6700000>;
+
+				#include "clockworkpi-battery.dtsi"
 			};
 		};
 	};

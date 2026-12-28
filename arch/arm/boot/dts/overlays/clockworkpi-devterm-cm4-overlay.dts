@@ -183,6 +183,8 @@
 				voltage-min-design-microvolt = <3300000>;
 				energy-full-design-microwatt-hours = <24790000>; // 2x3350mAh * 3.7v
 				charge-full-design-microamp-hours = <6700000>; // 2x3350mAh
+
+				#include "clockworkpi-battery.dtsi"
 			};
 		};
 	};

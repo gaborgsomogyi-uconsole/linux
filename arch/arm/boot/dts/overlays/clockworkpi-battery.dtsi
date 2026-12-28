@@ -1,0 +1,45 @@
+// The voltage curve of the battery, two 18650 cells in parallel. The driver
+// reads the charge from the voltage with it, so it needs neither the size of
+// the cells nor a calibration.
+//
+// The curve is the mean of published curves of three cells: LG INR18650MJ1,
+// Panasonic NCR18650B and a Panasonic NCA cell of 2.73 Ah. At the same charge,
+// each of them is within 7 percent of it. 100 percent is a full battery at
+// rest.
+//
+// 0 percent is above the point where the PMIC switches the device off, so
+// that the system can shut down before that. The PMIC switches off when its
+// output falls to 3.3 V. From the cells to its output the load passes about
+// 0.18 ohms: with the 0.9 A that a uConsole CM4 usually takes, the PMIC
+// switches off at 3.46 V at rest, and with 1.2 A at 2 percent. The CM5
+// overlays have 2.9 V there, which leaves them a larger reserve.
+//
+// The resistance is the part of that up to the PMIC's battery input, as the
+// PMIC measured it on a uConsole CM4. The driver starts from it and goes on
+// with its own measurements.
+
+constant-charge-voltage-max-microvolt = <4200000>;
+factory-internal-resistance-micro-ohms = <140000>;
+ocv-capacity-celsius = <25>;
+ocv-capacity-table-0 =
+	<4170000 100>,
+	<4117000 95>,
+	<4083000 90>,
+	<4050000 85>,
+	<4009000 80>,
+	<3968000 75>,
+	<3931000 70>,
+	<3899000 65>,
+	<3868000 60>,
+	<3836000 55>,
+	<3798000 50>,
+	<3752000 45>,
+	<3708000 40>,
+	<3676000 35>,
+	<3650000 30>,
+	<3629000 25>,
+	<3610000 20>,
+	<3591000 15>,
+	<3566000 10>,
+	<3536000 5>,
+	<3500000 0>;
